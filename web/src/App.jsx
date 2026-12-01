@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CloudUpload, FileX, RefreshCw, SearchX, Trash2, WifiOff } from 'lucide-react';
+import { CloudUpload, FileX, ListChecks, RefreshCw, SearchX, Trash2, WifiOff } from 'lucide-react';
 import Header from './components/Header';
 import MediaGrid, { MediaGridSkeleton } from './components/MediaGrid';
 import { DropOverlay, Toaster, UploadTray } from './components/Overlays';
@@ -108,21 +108,16 @@ function SelectionBar({ items, selected, setSelected }) {
         onChange={() => setSelected(allSelected ? new Set() : new Set(items.map(m => m.id)))}
         label="Select all"
       />
-      <span className="text-[13px] font-medium tabular">
-        {chosen.length} selected · <span className="font-normal text-muted">{formatBytes(bytes)}</span>
+      <span className="text-[13px] font-medium whitespace-nowrap tabular">
+        {chosen.length} selected<span className="font-normal text-muted max-sm:hidden"> · {formatBytes(bytes)}</span>
       </span>
       <div className="ml-auto flex items-center gap-2">
         <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())} className="max-sm:hidden">Clear selection</Button>
-        <Button
-          size="sm"
-          icon={FileX}
-          disabled={!originals.length}
-          title={originals.length ? undefined : 'Originals already deleted'}
-          onClick={removeOriginals}
-          aria-label={`Delete ${plural(originals.length, 'original')}`}
-        >
-          <span className="hidden sm:inline">{`Delete ${plural(originals.length, 'original')}`}</span>
-        </Button>
+        {originals.length > 0 && (
+          <Button size="sm" icon={FileX} onClick={removeOriginals} aria-label={`Delete ${plural(originals.length, 'original')}`}>
+            <span className="hidden sm:inline">{`Delete ${plural(originals.length, 'original')}`}</span>
+          </Button>
+        )}
         <Button size="sm" variant="danger" icon={Trash2} onClick={remove}>
           {`Delete ${plural(chosen.length, 'item')}`}
         </Button>
@@ -169,6 +164,22 @@ export default function App() {
       .filter(m => !q || m.name.toLowerCase().includes(q))
       .sort(SORTS[params.sort].fn);
   }, [state.media, params.tab, params.q, params.sort]);
+
+  useEffect(() => {
+    const onKey = e => {
+      const t = e.target;
+      if (t.closest?.('input, textarea, [contenteditable="true"], [role="dialog"]')) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && items.length) {
+        e.preventDefault();
+        setSelected(new Set(items.map(m => m.id)));
+      } else if (e.key === 'Escape') {
+        setSelected(new Set());
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [items]);
 
   const browse = () => fileInput.current?.click();
   const onFiles = useCallback(files => setPendingFiles(files), []);
@@ -252,6 +263,17 @@ export default function App() {
               options={Object.entries(SORTS).map(([value, s]) => ({ value, label: s.label }))}
               className="w-36 shrink-0"
             />
+            <Button
+              size="sm"
+              icon={ListChecks}
+              disabled={!items.length}
+              onClick={() => setSelected(new Set(items.map(m => m.id)))}
+              aria-label={`Select all ${items.length}`}
+              title="Select all (Ctrl+A)"
+              className="h-8 shrink-0 max-sm:w-8 max-sm:px-0"
+            >
+              <span className="hidden sm:inline">Select all</span>
+            </Button>
             <IconButton icon={RefreshCw} label="Refresh" onClick={refresh} className={retrying ? 'animate-spin' : undefined} />
           </div>
         </div>
