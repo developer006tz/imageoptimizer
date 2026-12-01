@@ -1,4 +1,3 @@
-// server/config.js — all runtime settings, overridable with environment variables.
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
@@ -11,7 +10,6 @@ module.exports = {
   isProd,
   root: ROOT,
   port: Number(process.env.PORT) || 4317,
-  // Local: only reachable from this machine. Production: listen on all interfaces.
   host: process.env.HOST || (isProd ? '0.0.0.0' : '127.0.0.1'),
 
   dataDir,
@@ -20,14 +18,10 @@ module.exports = {
   tmpDir: path.join(dataDir, 'tmp'),
   webDist: path.join(ROOT, 'web', 'dist'),
 
-  // "Open in Finder" only makes sense when the server runs on your own machine.
   allowReveal: bool(process.env.ALLOW_REVEAL, !isProd),
-  // Optional protection for when the tool is deployed online (HTTP basic auth).
-  // Unset = no login at all.
   password: process.env.APP_PASSWORD || null,
 
   maxUploadBytes: (Number(process.env.MAX_UPLOAD_MB) || 20480) * 1024 * 1024,
-  // Encoders already use every CPU core, so one video at a time is fastest overall.
   concurrency: {
     video: Number(process.env.VIDEO_CONCURRENCY) || 1,
     image: Number(process.env.IMAGE_CONCURRENCY) || 2,

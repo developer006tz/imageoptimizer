@@ -1,5 +1,5 @@
 export function formatBytes(bytes, digits = 1) {
-  if (bytes == null || Number.isNaN(bytes)) return '—';
+  if (bytes == null || Number.isNaN(bytes)) return '-';
   if (bytes < 1024) return `${bytes} B`;
   const units = ['KB', 'MB', 'GB', 'TB'];
   let value = bytes / 1024;
@@ -8,18 +8,16 @@ export function formatBytes(bytes, digits = 1) {
     value /= 1024;
     i += 1;
   }
-  const d = value >= 100 ? 0 : digits;
-  return `${value.toFixed(d)} ${units[i]}`;
+  return `${value.toFixed(value >= 100 ? 0 : digits)} ${units[i]}`;
 }
 
 export function formatDuration(seconds) {
-  if (!seconds && seconds !== 0) return '—';
+  if (seconds == null) return '-';
   const s = Math.round(seconds);
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
   const pad = n => String(n).padStart(2, '0');
-  return h ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
+  return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
 }
 
 export function formatEta(seconds) {
@@ -29,17 +27,11 @@ export function formatEta(seconds) {
   return `${(seconds / 3600).toFixed(1)} h left`;
 }
 
-// "−79%" (smaller) or "+12%" (bigger than the original).
 export function formatSavings(originalBytes, bytes) {
-  if (!originalBytes || bytes == null) return null;
+  if (!originalBytes || bytes == null) return '-';
   const change = (bytes / originalBytes - 1) * 100;
-  const rounded = Math.abs(change) < 10 ? change.toFixed(1) : Math.round(change);
-  return change <= 0 ? `−${String(rounded).replace('-', '')}%` : `+${rounded}%`;
-}
-
-export function savingsRatio(originalBytes, bytes) {
-  if (!originalBytes || bytes == null) return null;
-  return 1 - bytes / originalBytes;
+  const rounded = Math.abs(change) < 10 ? Math.abs(change).toFixed(1) : Math.round(Math.abs(change));
+  return change <= 0 ? `−${rounded}%` : `+${rounded}%`;
 }
 
 export function formatRelative(ts) {
@@ -48,11 +40,15 @@ export function formatRelative(ts) {
   if (diff < 3600) return `${Math.round(diff / 60)} min ago`;
   if (diff < 86400) return `${Math.round(diff / 3600)} h ago`;
   if (diff < 86400 * 7) return `${Math.round(diff / 86400)} d ago`;
-  return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  return formatDate(ts);
+}
+
+export function formatDate(ts) {
+  return new Date(ts).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
 export function formatDimensions(w, h) {
-  return w && h ? `${w}×${h}` : '—';
+  return w && h ? `${w}×${h}` : '-';
 }
 
 export function extensionOf(name) {
@@ -67,7 +63,6 @@ export function kindOfFile(name, config) {
   return null;
 }
 
-// Remaining-time estimate from progress and start time.
 export function etaSeconds(variant) {
   if (variant.status !== 'processing' || !variant.startedAt || !variant.progress) return null;
   const elapsed = (Date.now() - variant.startedAt) / 1000;
@@ -76,9 +71,6 @@ export function etaSeconds(variant) {
 }
 
 export const FORMAT_LABEL = { av1: 'AV1', h264: 'H.264', webp: 'WebP', avif: 'AVIF' };
-export const FORMAT_HINT = {
-  av1: 'WebM · smallest, modern browsers',
-  h264: 'MP4 · plays everywhere',
-  webp: 'Supported everywhere',
-  avif: 'Smaller, modern browsers',
-};
+export const FORMAT_FILE = { av1: 'WebM', h264: 'MP4', webp: 'WebP', avif: 'AVIF' };
+
+export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;

@@ -1,21 +1,14 @@
-// Client state. The server is the source of truth: the UI renders what the live
-// event stream announces (see server/events.js), and resyncs on every reconnect.
-//
-//   user action ──HTTP──▶ server ──SSE event──▶ reducer ──▶ every open tab re-renders
-//
-// Uploads are the one client-owned process (bytes leaving the browser), tracked here.
-
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef } from 'react';
 import { api, uploadFile } from './api';
 import { kindOfFile } from './format';
 
 const initialState = {
   ready: false,
-  connection: 'connecting', // connecting | live | offline
+  connection: 'connecting',
   config: null,
   stats: null,
-  media: {}, // id -> media (with variants)
-  uploads: [], // { id, name, size, kind, loaded, status: queued|uploading|processing|done|error, error, mediaId }
+  media: {},
+  uploads: [],
   toasts: [],
 };
 
@@ -96,19 +89,17 @@ const uid = () => `${Date.now().toString(36)}-${(seq++).toString(36)}`;
 
 export function StoreProvider({ children }) {
   const [state, dispatch] = useReducer(reducer, initialState);
-  const pending = useRef([]); // uploads waiting for a slot: { id, file, request }
-  const active = useRef(new Map()); // id -> abort()
+  const pending = useRef([]);
+  const active = useRef(new Map());
   const configRef = useRef(null);
   configRef.current = state.config;
 
-  // --- toasts ---
   const toast = useCallback((kind, title, description) => {
     const id = uid();
     dispatch({ type: 'toast.add', toast: { id, kind, title, description } });
     setTimeout(() => dispatch({ type: 'toast.remove', id }), kind === 'error' ? 7000 : 3500);
   }, []);
 
-  // --- stats (debounced: many events can arrive at once) ---
   const statsTimer = useRef(null);
   const refreshStats = useCallback(() => {
     clearTimeout(statsTimer.current);
@@ -117,24 +108,23 @@ export function StoreProvider({ children }) {
     }, 250);
   }, []);
 
-  // --- live events ---
+  const resync = useCallback(async () => {
+    try {
+      const [config, media] = await Promise.all([configRef.current ? null : api.config(), api.list()]);
+      dispatch({ type: 'init', config, media });
+      refreshStats();
+      return true;
+    } catch {
+      dispatch({ type: 'connection', value: 'offline' });
+      return false;
+    }
+  }, [refreshStats]);
+
   useEffect(() => {
-    let closed = false;
     const es = new EventSource('/api/events');
-
-    const resync = async () => {
-      try {
-        const [config, media] = await Promise.all([configRef.current ? null : api.config(), api.list()]);
-        if (!closed) dispatch({ type: 'init', config, media });
-        refreshStats();
-      } catch (err) {
-        if (!closed) dispatch({ type: 'connection', value: 'offline' });
-      }
-    };
-
     es.addEventListener('hello', () => {
       dispatch({ type: 'connection', value: 'live' });
-      resync(); // fresh snapshot after every (re)connect: nothing missed while offline
+      resync();
     });
     es.onerror = () => dispatch({ type: 'connection', value: es.readyState === 2 ? 'offline' : 'connecting' });
 
@@ -149,13 +139,9 @@ export function StoreProvider({ children }) {
     on('variant.delete', d => dispatch({ type: 'variant.delete', ...d }));
     on('stats.changed', () => refreshStats());
 
-    return () => {
-      closed = true;
-      es.close();
-    };
-  }, [refreshStats]);
+    return () => es.close();
+  }, [refreshStats, resync]);
 
-  // --- uploads ---
   const pump = useCallback(() => {
     while (active.current.size < UPLOAD_CONCURRENCY && pending.current.length) {
       const { id, file, request } = pending.current.shift();
@@ -165,7 +151,6 @@ export function StoreProvider({ children }) {
         const now = performance.now();
         if (now - lastPaint > 100 || loaded === file.size) {
           lastPaint = now;
-          // Once all bytes are sent the server analyzes the file (probe + poster).
           dispatch({ type: 'upload.update', id, patch: { loaded, status: loaded >= file.size ? 'processing' : 'uploading' } });
         }
       });
@@ -191,7 +176,6 @@ export function StoreProvider({ children }) {
     }
   }, [toast]);
 
-  // requests = { video: {presets, formats}, image: {presets, formats} }
   const upload = useCallback((files, requests) => {
     const items = [];
     for (const file of files) {
@@ -218,8 +202,8 @@ export function StoreProvider({ children }) {
   }, [state.uploads]);
 
   const value = useMemo(
-    () => ({ state, dispatch, toast, upload, cancelUpload, clearUploads, refreshStats }),
-    [state, toast, upload, cancelUpload, clearUploads, refreshStats],
+    () => ({ state, dispatch, toast, upload, cancelUpload, clearUploads, refreshStats, resync }),
+    [state, toast, upload, cancelUpload, clearUploads, refreshStats, resync],
   );
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
@@ -228,7 +212,6 @@ export function useStore() {
   return useContext(StoreContext);
 }
 
-// Wraps an API call: shows an error toast on failure, optional success toast.
 export function useAction() {
   const { toast } = useStore();
   return useCallback(async (fn, { success, error = 'Something went wrong' } = {}) => {

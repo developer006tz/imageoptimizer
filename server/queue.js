@@ -1,13 +1,3 @@
-// server/queue.js — runs queued variants in the background.
-//
-// Flow:  variant row 'queued'  ──kick()──▶  'processing' (+ progress events)
-//                                             ├─ success ──▶ 'done'
-//                                             ├─ error   ──▶ 'failed' (can be retried)
-//                                             └─ cancel  ──▶ row already deleted by caller
-//
-// The database is the source of truth: if the server stops mid-encode, the job
-// is put back to 'queued' on the next start (see recover()).
-
 const fs = require('fs').promises;
 const config = require('./config');
 const { stmts } = require('./db');
@@ -17,7 +7,7 @@ const serialize = require('./serialize');
 const videoEngine = require('../engine/video');
 const imageEngine = require('../engine/image');
 
-const running = new Map(); // variantId -> { controller, kind }
+const running = new Map();
 const PROGRESS_EMIT_MS = 250;
 const PROGRESS_SAVE_MS = 2000;
 
@@ -32,7 +22,6 @@ function kick() {
     while (runningCount(kind) < config.concurrency[kind]) {
       const next = stmts.nextQueued.get(kind);
       if (!next) break;
-      // Claim atomically; if another tick already took it, try the next one.
       if (stmts.markProcessing.run(Date.now(), next.id).changes === 0) continue;
       start(next.id, kind);
     }
@@ -86,7 +75,6 @@ async function start(variantId, kind) {
       ({ width, height } = result);
     }
 
-    // Deleted while finishing? Then the file must not stay behind.
     if (controller.signal.aborted || !stmts.getVariant.get(variantId)) {
       await fs.unlink(outputPath).catch(() => {});
       return;
@@ -109,7 +97,6 @@ async function start(variantId, kind) {
   }
 }
 
-// Stops a running job (if any). The caller deletes the row.
 function cancel(variantId) {
   running.get(variantId)?.controller.abort();
 }
@@ -118,8 +105,6 @@ function isRunning(variantId) {
   return running.has(variantId);
 }
 
-// On startup: anything that was mid-encode when the server stopped goes back to
-// the queue; finished versions whose file vanished are marked failed.
 async function recover() {
   for (const v of stmts.allVariants.all()) {
     const m = stmts.getMedia.get(v.media_id);

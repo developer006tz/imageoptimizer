@@ -1,12 +1,6 @@
-// engine/video.js
-// Video encoding engine shared by the web app and the CLI (video-optimizer.js).
-// Wraps ffmpeg/ffprobe; all heavy work is done by ffmpeg (SVT-AV1, x264, Opus, AAC).
-
 const { spawn } = require('child_process');
 const fs = require('fs').promises;
 
-// "height" is the SHORT side of the video, so portrait phone videos are handled
-// the same way (a 1080x1920 video is 1080p). Lower CRF = better quality, bigger file.
 const QUALITIES = [
   { name: '1080p', height: 1080, av1Crf: 35, h264Crf: 25, opus: '96k', aac: '128k', media: '(min-width: 1200px)', av1Level: '08M' },
   { name: '720p', height: 720, av1Crf: 34, h264Crf: 24, opus: '80k', aac: '96k', media: '(min-width: 700px)', av1Level: '05M' },
@@ -19,11 +13,11 @@ const CODECS = {
 };
 
 const SETTINGS = {
-  av1Preset: process.env.AV1_PRESET || '5',   // 0 slowest/smallest ... 13 fastest
+  av1Preset: process.env.AV1_PRESET || '5',
   h264Preset: process.env.H264_PRESET || 'slow',
   maxFps: 30,
   keyframeSeconds: 4,
-  denoise: 'hqdn3d=1.5:1.5:3:3',             // very light: removes noise that wastes bits
+  denoise: 'hqdn3d=1.5:1.5:3:3',
 };
 
 function run(cmd, args, { onStdout, signal } = {}) {
@@ -82,8 +76,6 @@ async function probe(inputPath) {
   if (!video) throw new Error('No video stream found');
   const audio = data.streams.find(s => s.codec_type === 'audio');
 
-  // Phone videos are often stored sideways with a rotation flag; ffmpeg applies
-  // it automatically, so use the displayed dimensions.
   const rotation = Number(
     video.tags?.rotate ?? video.side_data_list?.find(sd => sd.rotation !== undefined)?.rotation ?? 0
   );
@@ -104,7 +96,6 @@ async function probe(inputPath) {
   };
 }
 
-// Output qualities that make sense for a source (never upscale).
 function availableQualities(info) {
   const shortSide = Math.min(info.width, info.height);
   const fitting = QUALITIES.filter(q => q.height <= shortSide);
@@ -120,7 +111,6 @@ function findQuality(info, name) {
 function outputSize(info, quality) {
   const portrait = info.height > info.width;
   const ratio = portrait ? info.height / info.width : info.width / info.height;
-  // Same rounding as ffmpeg's scale=-2 (nearest even number).
   const long = Math.round((quality.height * ratio) / 2) * 2;
   return portrait ? { width: quality.height, height: long } : { width: long, height: quality.height };
 }
@@ -145,13 +135,13 @@ function buildArgs(codec, inputPath, outputPath, info, quality) {
     '-hide_banner', '-y', '-nostats', '-progress', 'pipe:1',
     '-i', inputPath,
     '-map', '0:v:0', '-map', '0:a:0?',
-    '-map_metadata', '-1', // strips GPS location, device info etc.
+    '-map_metadata', '-1',
     '-sn', '-dn',
   ];
   if (codec === 'av1') {
     return [
       ...common,
-      '-vf', videoFilters(info, quality, 'yuv420p10le'), // 10-bit compresses better
+      '-vf', videoFilters(info, quality, 'yuv420p10le'),
       '-c:v', 'libsvtav1', '-preset', SETTINGS.av1Preset, '-crf', String(quality.av1Crf),
       '-g', gopSize(info), '-svtav1-params', 'tune=0',
       '-c:a', 'libopus', '-b:a', quality.opus, '-ac', '2',
@@ -166,15 +156,14 @@ function buildArgs(codec, inputPath, outputPath, info, quality) {
       '-c:v', 'libx264', '-preset', SETTINGS.h264Preset, '-crf', String(quality.h264Crf),
       '-profile:v', 'high', '-g', gopSize(info),
       '-c:a', 'aac', '-b:a', quality.aac, '-ac', '2', '-ar', '48000',
-      '-movflags', '+faststart', // browser can start playing before download finishes
+      '-movflags', '+faststart',
       '-f', 'mp4', outputPath,
     ];
   }
   throw new Error(`Unknown codec: ${codec}`);
 }
 
-// Encodes to `${outputPath}.part` and renames on success, so an interrupted
-// encode never leaves a broken file that looks finished.
+// Renamed only on success, so an interrupted encode never looks finished.
 async function encode({ codec, inputPath, outputPath, info, quality, onProgress, signal }) {
   const tmpPath = `${outputPath}.part`;
   let lastReported = -1;
@@ -200,7 +189,6 @@ async function encode({ codec, inputPath, outputPath, info, quality, onProgress,
   }
 }
 
-// Single frame grab, scaled to at most `width` px wide.
 function snapshot(inputPath, outputPath, seconds, width = 1280) {
   return run('ffmpeg', [
     '-hide_banner', '-y', '-ss', Math.max(0, seconds).toFixed(2), '-i', inputPath,

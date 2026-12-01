@@ -1,16 +1,9 @@
-// server/media.js — everything you can do to media: add, analyze, generate,
-// retry, delete, reveal on disk, storage stats.
-//
-// Upload flow:
-//   file lands in tmp ─▶ moved to its own folder ─▶ row 'analyzing' (event)
-//     ─▶ probe + poster/thumbnail ─▶ 'ready' (event) ─▶ requested versions queued (events)
-//     ─▶ queue encodes them one by one (progress events) ─▶ 'done'
-
 const path = require('path');
 const fs = require('fs');
 const fsp = fs.promises;
 const crypto = require('crypto');
 const { spawn } = require('child_process');
+const sharp = require('sharp');
 
 const config = require('./config');
 const { db, stmts } = require('./db');
@@ -40,7 +33,6 @@ function full(id) {
 
 function list(kind) {
   const rows = kind ? stmts.listMediaByKind.all(kind) : stmts.listMedia.all();
-  // One query for all variants instead of one per media.
   const byMedia = new Map();
   for (const v of stmts.allVariants.all()) {
     if (!byMedia.has(v.media_id)) byMedia.set(v.media_id, []);
@@ -53,8 +45,6 @@ function emitMedia(id) {
   const m = stmts.getMedia.get(id);
   if (m) events.emit('media.upsert', { media: serialize.media(m) });
 }
-
-// --- Add -------------------------------------------------------------------
 
 async function createFromUpload({ tmpPath, originalName, sizeBytes, request }) {
   const ext = path.extname(originalName).toLowerCase();
@@ -92,7 +82,10 @@ async function analyze(id) {
   try {
     if (m.kind === 'video') {
       const info = await videoEngine.probe(input);
-      await videoEngine.snapshot(input, storage.previewPath(m), info.duration * 0.1, 960);
+      const frame = `${storage.previewPath(m)}.jpg`;
+      await videoEngine.snapshot(input, frame, info.duration * 0.1, 960);
+      await sharp(frame).webp({ quality: 72 }).toFile(storage.previewPath(m));
+      await fsp.rm(frame, { force: true });
       stmts.updateMediaInfo.run({
         id, width: info.width, height: info.height, duration: info.duration, fps: info.fps,
         info: JSON.stringify({
@@ -119,11 +112,6 @@ async function analyze(id) {
   emitMedia(id);
 }
 
-// --- Generate --------------------------------------------------------------
-
-// request = { presets: ['1080p', '720p'], formats: ['av1', 'h264'] }
-// Creates every preset × format combination that doesn't exist yet; failed ones
-// are retried. Presets the file can't produce (upscaling) are rejected.
 function generate(id, request, { quiet = false } = {}) {
   const m = getOr404(id);
   if (m.status !== 'ready') throw new HttpError(409, 'This file is not ready yet');
@@ -131,9 +119,6 @@ function generate(id, request, { quiet = false } = {}) {
   let presets = [...new Set(request?.presets || [])];
   const formats = [...new Set(request?.formats || [])];
 
-  // Upload-time choices apply to many files at once: keep the sizes this file
-  // can produce (a 720p video can't make 1080p). If none fit (a tiny source),
-  // make one version at the largest size it supports.
   if (quiet) {
     const fitting = presets.filter(p => opts.presets.includes(p));
     presets = fitting.length || !presets.length ? fitting : opts.presets.slice(0, 1);
@@ -153,7 +138,6 @@ function generate(id, request, { quiet = false } = {}) {
   const touched = [];
   const now = Date.now();
   db.transaction(() => {
-    // Order: largest preset first, inside it formats in the order given.
     const ordered = opts.presets.filter(p => presets.includes(p));
     let tick = 0;
     for (const preset of ordered) {
@@ -192,9 +176,6 @@ function retryVariant(variantId) {
   return serialize.variant(stmts.getVariant.get(variantId));
 }
 
-// --- Delete ----------------------------------------------------------------
-// Deleting always removes the files from disk, not just the database row.
-
 async function deleteVariant(variantId) {
   const v = stmts.getVariant.get(variantId);
   if (!v) throw new HttpError(404, 'Version not found');
@@ -211,7 +192,7 @@ async function deleteVariant(variantId) {
 async function deleteMedia(id) {
   const m = getOr404(id);
   const variants = stmts.variantsForMedia.all(id);
-  stmts.deleteMedia.run(id); // variants go with it (ON DELETE CASCADE)
+  stmts.deleteMedia.run(id);
   for (const v of variants) queue.cancel(v.id);
   await fsp.rm(storage.mediaFolder(m), { recursive: true, force: true });
   events.emit('media.delete', { id });
@@ -227,8 +208,6 @@ async function deleteMany(ids) {
   }
   return deleted;
 }
-
-// --- Reveal in Finder / Explorer (local only) -------------------------------
 
 async function reveal({ mediaId, variantId }) {
   if (!config.allowReveal) throw new HttpError(403, 'Opening folders is disabled on this server');
@@ -247,8 +226,6 @@ async function reveal({ mediaId, variantId }) {
   }[process.platform] || ['xdg-open', [path.dirname(target)]];
   spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref();
 }
-
-// --- Stats -----------------------------------------------------------------
 
 function stats() {
   const originals = db.prepare(`
@@ -276,7 +253,6 @@ function stats() {
     const s = fs.statfsSync(config.dataDir);
     out.disk = { freeBytes: s.bavail * s.bsize, totalBytes: s.blocks * s.bsize };
   } catch {
-    // statfs unsupported: leave disk info out
   }
   return out;
 }

@@ -9,7 +9,7 @@ async function request(method, url, body) {
     try {
       message = (await res.json()).error || message;
     } catch {
-      // not JSON
+      message = res.status >= 500 ? 'The server had a problem. Try again.' : message;
     }
     throw new Error(message);
   }
@@ -28,12 +28,10 @@ export const api = {
   deleteVariant: id => request('DELETE', `/api/variants/${id}`),
 };
 
-// XHR (not fetch) so we get upload progress events.
 export function uploadFile(file, requestBody, onProgress) {
   const xhr = new XMLHttpRequest();
   const promise = new Promise((resolve, reject) => {
     const form = new FormData();
-    // Fields before the file so the server has them when the file arrives.
     form.append('name', file.name);
     if (requestBody) form.append('request', JSON.stringify(requestBody));
     form.append('file', file);
@@ -44,12 +42,12 @@ export function uploadFile(file, requestBody, onProgress) {
       try {
         data = JSON.parse(xhr.responseText);
       } catch {
-        // ignore
+        data = null;
       }
       if (xhr.status >= 200 && xhr.status < 300) resolve(data);
       else reject(new Error(data?.error || `Upload failed (${xhr.status})`));
     };
-    xhr.onerror = () => reject(new Error('Network error during upload'));
+    xhr.onerror = () => reject(new Error('Upload failed. Check that the app is running and try again.'));
     xhr.onabort = () => reject(Object.assign(new Error('Upload canceled'), { name: 'AbortError' }));
     xhr.open('POST', '/api/media');
     xhr.send(form);

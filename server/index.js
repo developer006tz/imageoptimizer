@@ -1,19 +1,3 @@
-// server/index.js — HTTP API + file serving + live events.
-//
-//   GET    /api/config                    presets, limits, which features are on
-//   GET    /api/stats                     storage + queue totals
-//   GET    /api/events                    live updates (Server-Sent Events)
-//   GET    /api/media?kind=video|image    everything, newest first, with versions
-//   GET    /api/media/:id
-//   POST   /api/media                     upload (multipart: request JSON, then file)
-//   POST   /api/media/:id/generate        { presets: [...], formats: [...] }
-//   POST   /api/media/:id/reveal          { variantId? }  open in Finder (local only)
-//   DELETE /api/media/:id                 original + all versions, from disk
-//   POST   /api/media/delete              { ids: [...] }  bulk delete
-//   POST   /api/variants/:id/retry
-//   DELETE /api/variants/:id              cancels if running, deletes the file
-//   GET    /files/:mediaId/:name[?download=1]   streams with range support
-
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -30,13 +14,12 @@ const videoEngine = require('../engine/video');
 const imageEngine = require('../engine/image');
 
 fs.mkdirSync(config.mediaDir, { recursive: true });
-fs.rmSync(config.tmpDir, { recursive: true, force: true }); // leftovers of interrupted uploads
+fs.rmSync(config.tmpDir, { recursive: true, force: true });
 fs.mkdirSync(config.tmpDir, { recursive: true });
 
 const app = express();
 app.disable('x-powered-by');
 
-// --- Optional password (only when APP_PASSWORD is set) ----------------------
 if (config.password) {
   const expected = Buffer.from(config.password);
   app.use((req, res, next) => {
@@ -51,13 +34,11 @@ if (config.password) {
 
 app.use(express.json({ limit: '1mb' }));
 
-// --- API ---------------------------------------------------------------------
 const api = express.Router();
 
 api.get('/config', (req, res) => {
   res.json({
     allowReveal: config.allowReveal,
-    // Absolute storage path is only shown when running locally.
     mediaDir: config.allowReveal ? config.mediaDir : null,
     maxUploadBytes: config.maxUploadBytes,
     extensions: config.extensions,
@@ -99,7 +80,6 @@ api.post('/media', upload.single('file'), async (req, res) => {
   }
   const item = await media.createFromUpload({
     tmpPath: req.file.path,
-    // The client sends the name as a UTF-8 field; multipart file names may be mis-decoded.
     originalName: req.body.name || req.file.originalname,
     sizeBytes: req.file.size,
     request,
@@ -135,8 +115,6 @@ api.delete('/variants/:id', async (req, res) => {
 
 app.use('/api', api);
 
-// --- Files -------------------------------------------------------------------
-// Only names known to the database are served (no path traversal possible).
 app.get('/files/:mediaId/:name', (req, res) => {
   const m = stmts.getMedia.get(req.params.mediaId);
   if (!m) return res.status(404).end();
@@ -163,14 +141,11 @@ app.get('/files/:mediaId/:name', (req, res) => {
   });
 });
 
-// --- Web UI (production build) ------------------------------------------------
 if (fs.existsSync(config.webDist)) {
   app.use(express.static(config.webDist, { index: false, maxAge: '1h' }));
   app.get(/^\/(?!api\/|files\/).*/, (req, res) => res.sendFile(path.join(config.webDist, 'index.html')));
 }
 
-// --- Errors ------------------------------------------------------------------
-// eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
   if (req.file?.path) fs.rm(req.file.path, { force: true }, () => {});
   let status = err.status || 500;
@@ -183,7 +158,6 @@ app.use((err, req, res, next) => {
   res.status(status).json({ error: message });
 });
 
-// --- Start -------------------------------------------------------------------
 (async () => {
   await queue.recover();
   app.listen(config.port, config.host, () => {

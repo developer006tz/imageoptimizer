@@ -4,7 +4,6 @@ import { IconButton, ProgressBar, Spinner, cx } from './ui';
 import { useStore } from '../lib/store';
 import { formatBytes } from '../lib/format';
 
-// Bottom-right list of uploads in flight.
 export function UploadTray() {
   const { state, cancelUpload, clearUploads } = useStore();
   const uploads = state.uploads;
@@ -14,8 +13,8 @@ export function UploadTray() {
   return (
     <div className="animate-pop-in fixed right-4 bottom-4 z-30 w-[340px] overflow-hidden rounded-xl border border-line bg-surface shadow-panel">
       <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
-        <span className="text-xs font-semibold">
-          {active ? `Uploading ${active} file${active > 1 ? 's' : ''}` : 'Uploads finished'}
+        <span className="text-xs font-semibold" role="status">
+          {active ? `Uploading ${active} file${active > 1 ? 's' : ''}` : 'Uploads'}
         </span>
         {!active && (
           <button type="button" className="text-xs font-medium text-muted hover:text-fg" onClick={clearUploads}>
@@ -42,7 +41,7 @@ export function UploadTray() {
                 {(u.status === 'uploading' || u.status === 'queued' || u.status === 'processing') && (
                   <ProgressBar value={u.loaded / u.size} indeterminate={u.status !== 'uploading'} className="mt-1.5" />
                 )}
-                {u.status === 'error' && <div className="mt-0.5 truncate text-xs text-danger" title={u.error}>{u.error}</div>}
+                {u.status === 'error' && <div role="alert" className="mt-0.5 truncate text-xs text-danger" title={u.error}>{u.error}</div>}
               </div>
               {u.status === 'done' && <CircleCheck className="size-4 shrink-0 text-success" />}
               {u.status === 'processing' && <Spinner className="size-4 shrink-0 text-muted" />}
@@ -63,11 +62,11 @@ const TOAST_COLOR = { success: 'text-success', error: 'text-danger', info: 'text
 export function Toaster() {
   const { state, dispatch } = useStore();
   return (
-    <div className="pointer-events-none fixed bottom-4 left-4 z-[60] flex w-[calc(100%-2rem)] max-w-sm flex-col gap-2" aria-live="polite">
+    <div className="pointer-events-none fixed bottom-4 left-4 z-[60] flex w-[calc(100%-2rem)] max-w-sm flex-col gap-2">
       {state.toasts.map(t => {
         const Icon = TOAST_ICON[t.kind];
         return (
-          <div key={t.id} className="animate-pop-in pointer-events-auto flex items-start gap-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-panel">
+          <div key={t.id} role={t.kind === 'error' ? 'alert' : 'status'} className="animate-pop-in pointer-events-auto flex items-start gap-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-panel">
             <Icon className={cx('mt-0.5 size-4 shrink-0', TOAST_COLOR[t.kind])} />
             <div className="min-w-0 flex-1">
               <div className="text-[13px] font-medium">{t.title}</div>
@@ -83,7 +82,6 @@ export function Toaster() {
   );
 }
 
-// Full-window drop target: drag files anywhere onto the page.
 export function DropOverlay({ onFiles }) {
   const [visible, setVisible] = useState(false);
   const depth = useRef(0);
@@ -124,13 +122,12 @@ export function DropOverlay({ onFiles }) {
 
   if (!visible) return null;
   return (
-    <div className="animate-fade-in pointer-events-none fixed inset-0 z-[70] flex items-center justify-center bg-[var(--overlay)] p-6 backdrop-blur-sm">
+    <div className="animate-fade-in pointer-events-none fixed inset-0 z-[70] flex items-center justify-center bg-overlay p-6 backdrop-blur-sm">
       <div className="flex h-full max-h-[480px] w-full max-w-2xl flex-col items-center justify-center rounded-3xl border-2 border-dashed border-accent bg-surface/90 text-center">
         <div className="flex size-14 items-center justify-center rounded-2xl bg-accent-soft text-accent">
           <CloudUpload className="size-7" />
         </div>
         <div className="mt-4 text-lg font-semibold tracking-tight">Drop to upload</div>
-        <div className="mt-1 text-[13px] text-muted">Videos and images. You'll choose sizes next.</div>
       </div>
     </div>
   );

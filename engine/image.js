@@ -1,10 +1,6 @@
-// engine/image.js
-// Image encoding engine shared by the web app and the CLI (img-optimizer.js).
-
 const sharp = require('sharp');
 const fs = require('fs').promises;
 
-// Output widths. Images are never upscaled.
 const WIDTHS = [
   { name: '1900w', width: 1900 },
   { name: '1600w', width: 1600 },
@@ -17,9 +13,6 @@ const FORMATS = {
   avif: { name: 'avif', label: 'AVIF', ext: 'avif', mime: 'image/avif' },
 };
 
-// Start quality, lowest quality allowed, and the size ceiling for a 1900px-wide
-// image. If the output is above the ceiling, quality steps down until it fits
-// or hits the minimum. The ceiling scales with the pixel area for smaller widths.
 const SETTINGS = {
   webp: { quality: 78, minQuality: 60, step: 5 },
   avif: { quality: 58, minQuality: 44, step: 4 },
@@ -29,7 +22,6 @@ const SETTINGS = {
 
 async function probe(inputPath) {
   const meta = await sharp(inputPath).metadata();
-  // Orientations 5-8 mean the stored image is rotated 90°: swap for display size.
   const rotated = meta.orientation >= 5 && meta.orientation <= 8;
   return {
     width: rotated ? meta.height : meta.width,
@@ -57,7 +49,7 @@ function sizeCapKB(width) {
 
 function pipeline(inputPath, width) {
   return sharp(inputPath)
-    .rotate() // apply EXIF orientation (phone photos are often stored sideways)
+    .rotate()
     .resize({ width, withoutEnlargement: true });
 }
 

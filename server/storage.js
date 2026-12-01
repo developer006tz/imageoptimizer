@@ -1,15 +1,3 @@
-// server/storage.js — where files live on disk and how they are named.
-//
-// data/app/media/
-//   videos/<slug>-<id8>/original.mov
-//                       poster.jpg
-//                       <slug>_1080p.webm   <slug>_1080p.mp4 ...
-//   images/<slug>-<id8>/original.jpg
-//                       thumb.webp
-//                       <slug>_1600w.webp   <slug>_1600w.avif ...
-//
-// Folder names are human-readable so "Open in Finder" lands somewhere obvious.
-
 const path = require('path');
 const config = require('./config');
 
@@ -41,7 +29,7 @@ function slugify(name) {
 
 const mediaFolder = m => path.join(config.mediaDir, m.dir);
 const originalPath = m => path.join(mediaFolder(m), `original${m.ext}`);
-const previewFile = m => (m.kind === 'video' ? 'poster.jpg' : 'thumb.webp');
+const previewFile = m => (m.kind === 'video' ? 'poster.webp' : 'thumb.webp');
 const previewPath = m => path.join(mediaFolder(m), previewFile(m));
 const variantFileName = (m, preset, format) => `${m.slug}_${preset}.${FORMATS[format].ext}`;
 const variantPath = (m, v) => path.join(mediaFolder(m), v.file_name);

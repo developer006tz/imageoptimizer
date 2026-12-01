@@ -1,14 +1,3 @@
-// cli/video.js — command-line version (the web app uses the same engine).
-//
-// For every video in data/cli/videos/input it produces, in data/cli/videos/output/<name>/:
-//   <name>_1080p.webm / _720p.webm / _480p.webm   AV1 + Opus  (smallest, modern browsers)
-//   <name>_1080p.mp4  / _720p.mp4  / _480p.mp4    H.264 + AAC (fallback, plays everywhere)
-//   poster.jpg, metadata.json, embed.html
-//
-// Usage:
-//   npm run cli:video             process existing videos, then watch the folder
-//   npm run cli:video -- --once   process existing videos and exit
-
 const path = require('path');
 const fs = require('fs').promises;
 const { existsSync, mkdirSync } = require('fs');

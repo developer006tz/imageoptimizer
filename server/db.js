@@ -1,9 +1,3 @@
-// server/db.js — SQLite storage for media items and their generated versions.
-//
-// media     one row per uploaded file (the original)
-// variants  one row per generated version (e.g. 720p AV1, 960w WebP).
-//           Lifecycle: queued → processing → done | failed. Canceling = deleting the row.
-
 const fs = require('fs');
 const Database = require('better-sqlite3');
 const config = require('./config');
@@ -17,16 +11,16 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS media (
     id          TEXT PRIMARY KEY,
     kind        TEXT NOT NULL CHECK (kind IN ('video', 'image')),
-    name        TEXT NOT NULL,             -- original file name as uploaded
-    slug        TEXT NOT NULL,             -- safe base name used for output files
+    name        TEXT NOT NULL,
+    slug        TEXT NOT NULL,
     ext         TEXT NOT NULL,
-    dir         TEXT NOT NULL,             -- folder inside mediaDir
+    dir         TEXT NOT NULL,
     size_bytes  INTEGER NOT NULL,
     width       INTEGER,
     height      INTEGER,
     duration    REAL,
     fps         REAL,
-    info        TEXT NOT NULL DEFAULT '{}', -- JSON: codecs, HDR, alpha...
+    info        TEXT NOT NULL DEFAULT '{}',
     status      TEXT NOT NULL DEFAULT 'analyzing' CHECK (status IN ('analyzing', 'ready', 'error')),
     error       TEXT,
     created_at  INTEGER NOT NULL
@@ -35,8 +29,8 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS variants (
     id          TEXT PRIMARY KEY,
     media_id    TEXT NOT NULL REFERENCES media(id) ON DELETE CASCADE,
-    preset      TEXT NOT NULL,             -- '1080p' | '720p' | '960w' ...
-    format      TEXT NOT NULL,             -- 'av1' | 'h264' | 'webp' | 'avif'
+    preset      TEXT NOT NULL,
+    format      TEXT NOT NULL,
     file_name   TEXT NOT NULL,
     status      TEXT NOT NULL CHECK (status IN ('queued', 'processing', 'done', 'failed')),
     progress    REAL NOT NULL DEFAULT 0,

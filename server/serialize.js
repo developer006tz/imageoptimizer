@@ -1,4 +1,3 @@
-// server/serialize.js — the JSON shape the browser sees.
 const videoEngine = require('../engine/video');
 const imageEngine = require('../engine/image');
 const { stmts } = require('./db');
@@ -26,7 +25,6 @@ function variant(v) {
   };
 }
 
-// Presets this particular file can produce (never upscale).
 function options(m) {
   if (m.status !== 'ready') return { presets: [], formats: [] };
   if (m.kind === 'video') {
