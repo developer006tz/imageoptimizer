@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CloudUpload, FileX, ListChecks, RefreshCw, SearchX, Trash2, WifiOff } from 'lucide-react';
+import { CloudUpload, FileX, FolderInput, FolderOpen, FolderPlus, ListChecks, RefreshCw, SearchX, Trash2, WifiOff } from 'lucide-react';
+import { Breadcrumbs, FolderGrid, MoveDialog, NameDialog, folderPath, folderTotals, subtreeIds } from './components/Folders';
 import Header from './components/Header';
 import MediaGrid, { MediaGridSkeleton } from './components/MediaGrid';
 import { DropOverlay, Toaster, UploadTray } from './components/Overlays';
@@ -17,11 +18,12 @@ const SORTS = {
   largest: { label: 'Largest first', fn: (a, b) => b.sizeBytes - a.sizeBytes },
   name: { label: 'Name', fn: (a, b) => a.name.localeCompare(b.name) },
 };
-const DEFAULTS = { tab: 'all', q: '', sort: 'newest', media: '' };
+const DEFAULTS = { folder: '', tab: 'all', q: '', sort: 'newest', media: '' };
 
 function readParams() {
   const p = new URLSearchParams(window.location.search);
   return {
+    folder: p.get('folder') || '',
     tab: ['all', 'video', 'image'].includes(p.get('tab')) ? p.get('tab') : DEFAULTS.tab,
     q: p.get('q') || '',
     sort: SORTS[p.get('sort')] ? p.get('sort') : DEFAULTS.sort,
@@ -50,7 +52,7 @@ function useUrlState() {
   return [params, update];
 }
 
-function SelectionBar({ items, selected, setSelected }) {
+function SelectionBar({ items, selected, setSelected, onMove }) {
   const run = useAction();
   const { toast } = useStore();
   const confirm = useConfirm();
@@ -113,6 +115,9 @@ function SelectionBar({ items, selected, setSelected }) {
       </span>
       <div className="ml-auto flex items-center gap-2">
         <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())} className="max-sm:hidden">Clear selection</Button>
+        <Button size="sm" icon={FolderInput} onClick={() => onMove(chosen.map(m => m.id))} aria-label="Move to folder">
+          <span className="hidden sm:inline">Move to…</span>
+        </Button>
         {originals.length > 0 && (
           <Button size="sm" icon={FileX} onClick={removeOriginals} aria-label={`Delete ${plural(originals.length, 'original')}`}>
             <span className="hidden sm:inline">{`Delete ${plural(originals.length, 'original')}`}</span>
@@ -131,7 +136,11 @@ function Centered({ children }) {
 }
 
 export default function App() {
-  const { state, resync } = useStore();
+  const { state, resync, toast } = useStore();
+  const run = useAction();
+  const confirm = useConfirm();
+  const [nameDialog, setNameDialog] = useState(null);
+  const [moveDialog, setMoveDialog] = useState(null);
   const [params, setParams] = useUrlState();
   const [selected, setSelected] = useState(() => new Set());
   const [pendingFiles, setPendingFiles] = useState(null);
@@ -148,22 +157,103 @@ export default function App() {
     });
   }, [state.media]);
 
+  const folderId = params.folder && state.folders[params.folder] ? params.folder : '';
+  useEffect(() => {
+    if (state.ready && params.folder && !state.folders[params.folder]) setParams({ folder: '' });
+  }, [state.ready, state.folders, params.folder, setParams]);
+  useEffect(() => setSelected(new Set()), [folderId]);
+
+  const path = useMemo(() => folderPath(state.folders, folderId), [state.folders, folderId]);
+  const currentFolder = path[path.length - 1] || null;
+  const totals = useMemo(() => folderTotals(state.folders, state.media), [state.folders, state.media]);
+  const query = params.q.trim().toLowerCase();
+
+  const scope = useMemo(() => {
+    if (!query) return null;
+    if (!folderId) return null;
+    return subtreeIds(state.folders, folderId);
+  }, [query, folderId, state.folders]);
+
+  const inScope = useCallback(
+    fid => (query ? !scope || scope.has(fid) : (fid || '') === folderId),
+    [query, scope, folderId],
+  );
+
+  const childFolders = useMemo(() => Object.values(state.folders)
+    .filter(f => (query ? f.id !== folderId && inScope(f.parentId || '') && f.name.toLowerCase().includes(query) : (f.parentId || '') === folderId))
+    .sort((a, b) => a.name.localeCompare(b.name)), [state.folders, folderId, query, inScope]);
+
+  const scoped = useMemo(
+    () => Object.values(state.media).filter(m => inScope(m.folderId || '') && (!query || m.name.toLowerCase().includes(query))),
+    [state.media, inScope, query],
+  );
+
   const counts = useMemo(() => {
     const c = { all: 0, video: 0, image: 0 };
-    for (const m of Object.values(state.media)) {
+    for (const m of scoped) {
       c.all += 1;
       c[m.kind] += 1;
     }
     return c;
-  }, [state.media]);
+  }, [scoped]);
 
-  const items = useMemo(() => {
-    const q = params.q.trim().toLowerCase();
-    return Object.values(state.media)
-      .filter(m => params.tab === 'all' || m.kind === params.tab)
-      .filter(m => !q || m.name.toLowerCase().includes(q))
-      .sort(SORTS[params.sort].fn);
-  }, [state.media, params.tab, params.q, params.sort]);
+  const items = useMemo(
+    () => scoped.filter(m => params.tab === 'all' || m.kind === params.tab).sort(SORTS[params.sort].fn),
+    [scoped, params.tab, params.sort],
+  );
+
+  const openFolder = useCallback(id => setParams({ folder: id, q: '' }, { push: true }), [setParams]);
+
+  const moveMedia = async (ids, target) => {
+    const res = await run(() => api.moveMedia(ids, target), { error: "Couldn't move. Try again." });
+    if (!res) return false;
+    setSelected(new Set());
+    toast('success', `Moved ${plural(res.moved, 'file')} to ${target ? state.folders[target]?.name : 'All files'}`);
+    return true;
+  };
+
+  const moveFolder = async (folder, target) => {
+    const res = await run(() => api.updateFolder(folder.id, { parentId: target }), { error: "Couldn't move the folder" });
+    if (!res) return false;
+    toast('success', `Moved ${folder.name} to ${target ? state.folders[target]?.name : 'All files'}`);
+    return true;
+  };
+
+  const onDropInto = ({ mediaIds, folderId: dragged }, target) => {
+    if (mediaIds.length) {
+      const moving = mediaIds.filter(id => state.media[id] && (state.media[id].folderId || null) !== target);
+      if (moving.length) moveMedia(moving, target);
+    } else if (dragged && state.folders[dragged]) {
+      const folder = state.folders[dragged];
+      if ((folder.parentId || null) === target) return;
+      if (target && subtreeIds(state.folders, dragged).has(target)) {
+        toast('error', "Can't move a folder inside itself");
+        return;
+      }
+      moveFolder(folder, target);
+    }
+  };
+
+  const deleteFolder = async folder => {
+    const t = totals[folder.id] || { items: 0, bytes: 0 };
+    const subfolders = subtreeIds(state.folders, folder.id).size - 1;
+    const sub = subfolders ? plural(subfolders, 'subfolder') : '';
+    let body = 'The folder is empty.';
+    if (t.items) {
+      body = `${[sub, plural(t.items, 'file')].filter(Boolean).join(' and ')} inside, ${formatBytes(t.bytes)} in total, will be permanently deleted from disk. Running encodes will be stopped.`;
+    } else if (subfolders) {
+      body = `${sub} inside will be deleted too. There are no files in it.`;
+    }
+    const ok = await confirm({
+      title: `Delete ${folder.name}?`,
+      body,
+      confirmLabel: t.items || subfolders ? 'Delete folder and contents' : 'Delete folder',
+      danger: true,
+    });
+    if (!ok) return;
+    const res = await run(() => api.deleteFolder(folder.id), { error: "Couldn't delete the folder. Try again." });
+    if (res) toast('success', `Deleted ${folder.name}`, t.bytes ? `${formatBytes(t.bytes)} freed` : undefined);
+  };
 
   useEffect(() => {
     const onKey = e => {
@@ -211,8 +301,29 @@ export default function App() {
     );
   } else if (!state.ready) {
     content = <MediaGridSkeleton />;
-  } else if (items.length) {
-    content = <MediaGrid items={items} selected={selected} onToggle={toggle} onOpen={openMedia} />;
+  } else if (items.length || childFolders.length) {
+    content = (
+      <>
+        {childFolders.length > 0 && (
+          <FolderGrid
+            folders={childFolders}
+            totals={totals}
+            onOpen={openFolder}
+            onRename={f => setNameDialog({ mode: 'rename', folder: f })}
+            onMove={f => setMoveDialog({ kind: 'folder', folder: f })}
+            onDelete={deleteFolder}
+            onDrop={onDropInto}
+          />
+        )}
+        {items.length > 0 ? (
+          <MediaGrid items={items} selected={selected} onToggle={toggle} onOpen={openMedia} />
+        ) : (params.q || params.tab !== 'all') && (
+          <p className="py-10 text-center text-[13px] text-muted">
+            {params.q ? `No files match “${params.q}”` : params.tab === 'all' ? 'No files in this folder' : `No ${params.tab}s in this folder`}
+          </p>
+        )}
+      </>
+    );
   } else if (params.q) {
     content = (
       <Centered>
@@ -223,6 +334,7 @@ export default function App() {
     );
   } else {
     const what = { all: 'videos or images', video: 'videos', image: 'images' }[params.tab];
+    const where = currentFolder ? ` in ${currentFolder.name}` : '';
     content = (
       <button
         type="button"
@@ -230,9 +342,11 @@ export default function App() {
         className="group mx-auto mt-6 flex w-full max-w-xl flex-col items-center rounded-2xl border-2 border-dashed border-line px-6 py-16 text-center transition-colors hover:border-accent"
       >
         <span className="flex size-12 items-center justify-center rounded-xl bg-accent-soft text-accent">
-          <CloudUpload className="size-6" />
+          {currentFolder ? <FolderOpen className="size-6" /> : <CloudUpload className="size-6" />}
         </span>
-        <span className="mt-4 text-[15px] font-semibold">No {what} yet, upload your first one</span>
+        <span className="mt-4 text-[15px] font-semibold">
+          {currentFolder ? `${currentFolder.name} is empty, upload ${what} here` : `No ${what} yet, upload your first one`}
+        </span>
         <span className="mt-1 text-[13px] text-muted">Drop files here or click to browse</span>
       </button>
     );
@@ -243,6 +357,19 @@ export default function App() {
       <Header onUpload={browse} onOpenMedia={openMedia} />
 
       <main className="mx-auto max-w-[1400px] px-4 pt-4 pb-10 sm:px-6">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <Breadcrumbs path={path} onNavigate={openFolder} onDrop={onDropInto} />
+          <Button
+            size="sm"
+            icon={FolderPlus}
+            disabled={!state.ready}
+            onClick={() => setNameDialog({ mode: 'create' })}
+            aria-label="New folder"
+            className="shrink-0"
+          >
+            <span className="hidden sm:inline">New folder</span>
+          </Button>
+        </div>
         <div className="mb-5 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
           <Tabs
             label="Media type"
@@ -278,7 +405,14 @@ export default function App() {
           </div>
         </div>
 
-        {selected.size > 0 && <SelectionBar items={items} selected={selected} setSelected={setSelected} />}
+        {selected.size > 0 && (
+          <SelectionBar
+            items={items}
+            selected={selected}
+            setSelected={setSelected}
+            onMove={ids => setMoveDialog({ kind: 'media', ids })}
+          />
+        )}
         {content}
       </main>
 
@@ -297,9 +431,37 @@ export default function App() {
 
       {state.ready && <DropOverlay onFiles={onFiles} />}
       <Suspense fallback={null}>
-        {state.ready && pendingFiles && <UploadDialog files={pendingFiles} onClose={() => setPendingFiles(null)} />}
+        {state.ready && pendingFiles && (
+          <UploadDialog
+            files={pendingFiles}
+            folderId={folderId || null}
+            folderName={currentFolder?.name}
+            onClose={() => setPendingFiles(null)}
+          />
+        )}
         {state.ready && params.media && <DetailDrawer mediaId={params.media} onClose={closeMedia} />}
       </Suspense>
+      {nameDialog && <NameDialog
+        key={nameDialog.folder?.id || 'new'}
+        open
+        title={nameDialog?.mode === 'rename' ? `Rename ${nameDialog.folder.name}` : currentFolder ? `New folder in ${currentFolder.name}` : 'New folder'}
+        initial={nameDialog?.mode === 'rename' ? nameDialog.folder.name : ''}
+        confirmLabel={nameDialog?.mode === 'rename' ? 'Rename folder' : 'Create folder'}
+        onClose={() => setNameDialog(null)}
+        onSubmit={async name => {
+          if (nameDialog.mode === 'rename') await api.updateFolder(nameDialog.folder.id, { name });
+          else await api.createFolder(name, folderId || null);
+        }}
+      />}
+      {moveDialog && <MoveDialog
+        open
+        title={moveDialog?.kind === 'folder' ? `Move ${moveDialog.folder.name}` : `Move ${plural(moveDialog?.ids.length || 0, 'file')}`}
+        folders={state.folders}
+        currentId={moveDialog?.kind === 'folder' ? moveDialog.folder.parentId : moveDialog?.ids.length && state.media[moveDialog.ids[0]]?.folderId}
+        blocked={moveDialog?.kind === 'folder' ? subtreeIds(state.folders, moveDialog.folder.id) : null}
+        onClose={() => setMoveDialog(null)}
+        onSubmit={target => (moveDialog.kind === 'folder' ? moveFolder(moveDialog.folder, target) : moveMedia(moveDialog.ids, target))}
+      />}
       <UploadTray />
       <Toaster />
     </div>

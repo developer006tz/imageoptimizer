@@ -1,5 +1,6 @@
 import { CircleAlert, FileX, Film, ImageIcon } from 'lucide-react';
 import { Checkbox, ProgressBar, Skeleton, Spinner, StatusChip, cx } from './ui';
+import { MEDIA_MIME } from './Folders';
 import { FORMAT_LABEL, formatBytes, formatDimensions, formatDuration, formatSavings, plural } from '../lib/format';
 
 export function summarize(m) {
@@ -50,10 +51,15 @@ function Status({ m }) {
   );
 }
 
-function MediaCard({ m, selected, selecting, onToggle, onOpen }) {
+function MediaCard({ m, selected, selecting, dragIds, onToggle, onOpen }) {
   const KindIcon = m.kind === 'video' ? Film : ImageIcon;
   return (
     <article
+      draggable
+      onDragStart={e => {
+        e.dataTransfer.setData(MEDIA_MIME, JSON.stringify(dragIds()));
+        e.dataTransfer.effectAllowed = 'move';
+      }}
       className={cx(
         'group relative flex flex-col overflow-hidden rounded-xl border bg-surface transition-all hover:-translate-y-px hover:shadow-panel',
         selected ? 'border-accent ring-1 ring-accent' : 'border-line hover:border-line-strong',
@@ -132,6 +138,7 @@ export default function MediaGrid({ items, selected, onToggle, onOpen }) {
           m={m}
           selected={selected.has(m.id)}
           selecting={selected.size > 0}
+          dragIds={() => (selected.has(m.id) ? [...selected] : [m.id])}
           onToggle={() => onToggle(m.id)}
           onOpen={() => onOpen(m.id)}
         />

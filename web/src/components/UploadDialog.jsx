@@ -23,7 +23,7 @@ function saveSelection(kind, value) {
   }
 }
 
-export default function UploadDialog({ files, onClose }) {
+export default function UploadDialog({ files, folderId, folderName, onClose }) {
   const { state, upload } = useStore();
   const { config } = state;
   const [selection, setSelection] = useState(() => ({ video: loadSelection('video'), image: loadSelection('image') }));
@@ -51,7 +51,7 @@ export default function UploadDialog({ files, onClose }) {
       saveSelection(k, selection[k]);
       if (generate && versionsFor(k) > 0) requests[k] = selection[k];
     }
-    upload([...groups.video, ...groups.image], requests);
+    upload([...groups.video, ...groups.image], requests, folderId);
     onClose();
   };
 
@@ -59,7 +59,7 @@ export default function UploadDialog({ files, onClose }) {
     <Modal
       open
       onClose={onClose}
-      title={count ? `Upload ${plural(count, 'file')}` : 'Nothing to upload'}
+      title={count ? `Upload ${plural(count, 'file')}${folderName ? ` to ${folderName}` : ''}` : 'Nothing to upload'}
       width="max-w-2xl"
       footer={
         <>

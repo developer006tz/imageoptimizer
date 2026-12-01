@@ -46,6 +46,7 @@ function media(m, variants = stmts.variantsForMedia.all(m.id)) {
     name: m.name,
     ext: m.ext,
     folder: m.dir,
+    folderId: m.folder_id,
     sizeBytes: m.size_bytes,
     width: m.width,
     height: m.height,
@@ -63,4 +64,8 @@ function media(m, variants = stmts.variantsForMedia.all(m.id)) {
   };
 }
 
-module.exports = { media, variant, options };
+function folder(f) {
+  return { id: f.id, parentId: f.parent_id, name: f.name, createdAt: f.created_at };
+}
+
+module.exports = { media, variant, options, folder };

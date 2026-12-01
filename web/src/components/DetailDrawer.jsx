@@ -8,6 +8,7 @@ import {
 } from './ui';
 import PresetPicker from './PresetPicker';
 import { summarize } from './MediaGrid';
+import { folderPath } from './Folders';
 import { useAction, useStore } from '../lib/store';
 import { api, fileUrl } from '../lib/api';
 import {
@@ -354,9 +355,11 @@ function GeneratePanel({ m, config }) {
   );
 }
 
-function factRows(m, config) {
+function factRows(m, config, folders) {
+  const location = folderPath(folders, m.folderId).map(f => f.name);
   const common = [
     { label: 'File name', value: <span className="break-all">{m.name}</span> },
+    { label: 'Location', value: ['All files', ...location].join(' / ') },
     { label: 'Original size', value: formatBytes(m.sizeBytes) },
     { label: 'Original file', value: m.originalRemovedAt ? `Deleted ${formatDate(m.originalRemovedAt)}` : 'Kept' },
     { label: 'Dimensions', value: formatDimensions(m.width, m.height) },
@@ -531,7 +534,7 @@ export default function DetailDrawer({ mediaId, onClose }) {
 
                 <section aria-labelledby="details-title">
                   <h3 id="details-title" className="mb-3 text-[13px] font-semibold">Details</h3>
-                  <DetailTable rows={factRows(m, state.config)} />
+                  <DetailTable rows={factRows(m, state.config, state.folders)} />
                 </section>
               </>
             )}

@@ -20,6 +20,11 @@ export const api = {
   config: () => request('GET', '/api/config'),
   stats: () => request('GET', '/api/stats'),
   list: () => request('GET', '/api/media'),
+  folders: () => request('GET', '/api/folders'),
+  createFolder: (name, parentId) => request('POST', '/api/folders', { name, parentId }),
+  updateFolder: (id, patch) => request('PATCH', `/api/folders/${id}`, patch),
+  deleteFolder: id => request('DELETE', `/api/folders/${id}`),
+  moveMedia: (ids, folderId) => request('POST', '/api/media/move', { ids, folderId }),
   generate: (id, presets, formats) => request('POST', `/api/media/${id}/generate`, { presets, formats }),
   reveal: (mediaId, variantId) => request('POST', `/api/media/${mediaId}/reveal`, { variantId }),
   deleteMedia: id => request('DELETE', `/api/media/${id}`),
@@ -30,12 +35,13 @@ export const api = {
   deleteVariant: id => request('DELETE', `/api/variants/${id}`),
 };
 
-export function uploadFile(file, requestBody, onProgress) {
+export function uploadFile(file, requestBody, folderId, onProgress) {
   const xhr = new XMLHttpRequest();
   const promise = new Promise((resolve, reject) => {
     const form = new FormData();
     form.append('name', file.name);
     if (requestBody) form.append('request', JSON.stringify(requestBody));
+    if (folderId) form.append('folderId', folderId);
     form.append('file', file);
 
     xhr.upload.onprogress = e => e.lengthComputable && onProgress(e.loaded, e.total);

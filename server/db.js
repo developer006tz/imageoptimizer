@@ -8,6 +8,14 @@ db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 
 db.exec(`
+  CREATE TABLE IF NOT EXISTS folders (
+    id          TEXT PRIMARY KEY,
+    parent_id   TEXT REFERENCES folders(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    created_at  INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_folders_parent ON folders (parent_id);
+
   CREATE TABLE IF NOT EXISTS media (
     id          TEXT PRIMARY KEY,
     kind        TEXT NOT NULL CHECK (kind IN ('video', 'image')),
@@ -49,14 +57,19 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_media_created ON media (created_at DESC);
 `);
 
-if (!db.prepare('PRAGMA table_info(media)').all().some(c => c.name === 'original_removed_at')) {
+const mediaColumns = db.prepare('PRAGMA table_info(media)').all().map(c => c.name);
+if (!mediaColumns.includes('original_removed_at')) {
   db.exec('ALTER TABLE media ADD COLUMN original_removed_at INTEGER');
 }
+if (!mediaColumns.includes('folder_id')) {
+  db.exec('ALTER TABLE media ADD COLUMN folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL');
+}
+db.exec('CREATE INDEX IF NOT EXISTS idx_media_folder ON media (folder_id)');
 
 const stmts = {
   insertMedia: db.prepare(`
-    INSERT INTO media (id, kind, name, slug, ext, dir, size_bytes, status, created_at)
-    VALUES (@id, @kind, @name, @slug, @ext, @dir, @size_bytes, 'analyzing', @created_at)`),
+    INSERT INTO media (id, kind, name, slug, ext, dir, size_bytes, status, created_at, folder_id)
+    VALUES (@id, @kind, @name, @slug, @ext, @dir, @size_bytes, 'analyzing', @created_at, @folder_id)`),
   updateMediaInfo: db.prepare(`
     UPDATE media SET width = @width, height = @height, duration = @duration, fps = @fps,
       info = @info, status = @status, error = @error WHERE id = @id`),
@@ -65,6 +78,20 @@ const stmts = {
   listMediaByKind: db.prepare('SELECT * FROM media WHERE kind = ? ORDER BY created_at DESC'),
   deleteMedia: db.prepare('DELETE FROM media WHERE id = ?'),
   markOriginalRemoved: db.prepare('UPDATE media SET original_removed_at = ? WHERE id = ?'),
+  setMediaFolder: db.prepare('UPDATE media SET folder_id = ? WHERE id = ?'),
+
+  listFolders: db.prepare('SELECT * FROM folders ORDER BY name COLLATE NOCASE'),
+  getFolder: db.prepare('SELECT * FROM folders WHERE id = ?'),
+  insertFolder: db.prepare('INSERT INTO folders (id, parent_id, name, created_at) VALUES (@id, @parent_id, @name, @created_at)'),
+  updateFolder: db.prepare('UPDATE folders SET name = @name, parent_id = @parent_id WHERE id = @id'),
+  deleteFolder: db.prepare('DELETE FROM folders WHERE id = ?'),
+  siblingNamed: db.prepare(`
+    SELECT id FROM folders WHERE parent_id IS ? AND name = ? COLLATE NOCASE AND id != ?`),
+  folderSubtree: db.prepare(`
+    WITH RECURSIVE tree(id) AS (
+      SELECT id FROM folders WHERE id = ?
+      UNION ALL SELECT f.id FROM folders f JOIN tree t ON f.parent_id = t.id
+    ) SELECT id FROM tree`),
 
   insertVariant: db.prepare(`
     INSERT INTO variants (id, media_id, preset, format, file_name, status, created_at)

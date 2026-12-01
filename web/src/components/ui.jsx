@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, forwardRef, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, LoaderCircle, Search, X } from 'lucide-react';
 
@@ -200,6 +200,31 @@ export function SearchField({ value, onChange, label, className }) {
     </div>
   );
 }
+
+export const TextField = forwardRef(function TextField({ label, value, onChange, error, className, ...props }, ref) {
+  const id = useId();
+  return (
+    <div className={className}>
+      <label htmlFor={id} className="mb-1.5 block text-xs font-medium text-muted">{label}</label>
+      <input
+        ref={ref}
+        id={id}
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        autoComplete="off"
+        spellCheck={false}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${id}-error` : undefined}
+        className={cx(
+          'h-9 w-full rounded-lg border bg-surface px-3 text-[13px] text-fg placeholder:text-subtle focus:outline-none',
+          error ? 'border-danger' : 'border-line focus:border-accent',
+        )}
+        {...props}
+      />
+      {error && <p id={`${id}-error`} role="alert" className="mt-1.5 text-xs text-danger">{error}</p>}
+    </div>
+  );
+});
 
 export function usePopover() {
   const [open, setOpen] = useState(false);

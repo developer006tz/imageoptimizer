@@ -46,7 +46,7 @@ function emitMedia(id) {
   if (m) events.emit('media.upsert', { media: serialize.media(m) });
 }
 
-async function createFromUpload({ tmpPath, originalName, sizeBytes, request }) {
+async function createFromUpload({ tmpPath, originalName, sizeBytes, request, folderId }) {
   const ext = path.extname(originalName).toLowerCase();
   const kind = storage.kindForExtension(ext);
   if (!kind) {
@@ -61,6 +61,7 @@ async function createFromUpload({ tmpPath, originalName, sizeBytes, request }) {
     dir: path.join(`${kind}s`, `${slug}-${id.slice(0, 8)}`),
     size_bytes: sizeBytes,
     created_at: Date.now(),
+    folder_id: folderId && stmts.getFolder.get(folderId) ? folderId : null,
   };
 
   await fsp.mkdir(storage.mediaFolder(row), { recursive: true });

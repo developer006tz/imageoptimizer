@@ -8,6 +8,7 @@ const initialState = {
   config: null,
   stats: null,
   media: {},
+  folders: {},
   uploads: [],
   toasts: [],
 };
@@ -26,7 +27,15 @@ function reducer(state, action) {
         ready: true,
         config: action.config ?? state.config,
         media: Object.fromEntries(action.media.map(m => [m.id, m])),
+        folders: Object.fromEntries(action.folders.map(f => [f.id, f])),
       };
+    case 'folder.upsert':
+      return { ...state, folders: { ...state.folders, [action.folder.id]: action.folder } };
+    case 'folder.delete': {
+      const folders = { ...state.folders };
+      for (const id of action.ids) delete folders[id];
+      return { ...state, folders };
+    }
     case 'connection':
       return { ...state, connection: action.value };
     case 'stats':
@@ -110,8 +119,8 @@ export function StoreProvider({ children }) {
 
   const resync = useCallback(async () => {
     try {
-      const [config, media] = await Promise.all([configRef.current ? null : api.config(), api.list()]);
-      dispatch({ type: 'init', config, media });
+      const [config, media, folders] = await Promise.all([configRef.current ? null : api.config(), api.list(), api.folders()]);
+      dispatch({ type: 'init', config, media, folders });
       refreshStats();
       return true;
     } catch {
@@ -138,16 +147,18 @@ export function StoreProvider({ children }) {
     on('variant.progress', d => dispatch({ type: 'variant.progress', ...d }));
     on('variant.delete', d => dispatch({ type: 'variant.delete', ...d }));
     on('stats.changed', () => refreshStats());
+    on('folder.upsert', d => dispatch({ type: 'folder.upsert', folder: d.folder }));
+    on('folder.delete', d => dispatch({ type: 'folder.delete', ids: d.ids }));
 
     return () => es.close();
   }, [refreshStats, resync]);
 
   const pump = useCallback(() => {
     while (active.current.size < UPLOAD_CONCURRENCY && pending.current.length) {
-      const { id, file, request } = pending.current.shift();
+      const { id, file, request, folderId } = pending.current.shift();
       dispatch({ type: 'upload.update', id, patch: { status: 'uploading' } });
       let lastPaint = 0;
-      const { promise, abort } = uploadFile(file, request, (loaded) => {
+      const { promise, abort } = uploadFile(file, request, folderId, (loaded) => {
         const now = performance.now();
         if (now - lastPaint > 100 || loaded === file.size) {
           lastPaint = now;
@@ -176,14 +187,14 @@ export function StoreProvider({ children }) {
     }
   }, [toast]);
 
-  const upload = useCallback((files, requests) => {
+  const upload = useCallback((files, requests, folderId = null) => {
     const items = [];
     for (const file of files) {
       const kind = kindOfFile(file.name, configRef.current);
       if (!kind) continue;
       const id = uid();
       items.push({ id, name: file.name, size: file.size, kind, loaded: 0, status: 'queued', error: null });
-      pending.current.push({ id, file, request: requests?.[kind] || null });
+      pending.current.push({ id, file, request: requests?.[kind] || null, folderId });
     }
     if (items.length) dispatch({ type: 'upload.add', items });
     pump();

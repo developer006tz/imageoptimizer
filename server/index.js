@@ -10,6 +10,7 @@ const events = require('./events');
 const storage = require('./storage');
 const queue = require('./queue');
 const media = require('./media');
+const folders = require('./folders');
 const videoEngine = require('../engine/video');
 const imageEngine = require('../engine/image');
 
@@ -83,6 +84,7 @@ api.post('/media', upload.single('file'), async (req, res) => {
     originalName: req.body.name || req.file.originalname,
     sizeBytes: req.file.size,
     request,
+    folderId: req.body.folderId || null,
   });
   res.status(201).json(item);
 });
@@ -90,6 +92,15 @@ api.post('/media', upload.single('file'), async (req, res) => {
 api.post('/media/delete', async (req, res) => {
   const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
   res.json({ deleted: await media.deleteMany(ids) });
+});
+
+api.get('/folders', (req, res) => res.json(folders.list()));
+api.post('/folders', (req, res) => res.status(201).json(folders.create(req.body || {})));
+api.patch('/folders/:id', (req, res) => res.json(folders.update(req.params.id, req.body || {})));
+api.delete('/folders/:id', async (req, res) => res.json(await folders.remove(req.params.id)));
+api.post('/media/move', (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
+  res.json(folders.moveMedia(ids, req.body?.folderId ?? null));
 });
 
 api.post('/media/delete-originals', async (req, res) => {
