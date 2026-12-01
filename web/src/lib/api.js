@@ -1,0 +1,60 @@
+async function request(method, url, body) {
+  const res = await fetch(url, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) {
+    let message = `${res.status} ${res.statusText}`;
+    try {
+      message = (await res.json()).error || message;
+    } catch {
+      // not JSON
+    }
+    throw new Error(message);
+  }
+  return res.status === 204 ? null : res.json();
+}
+
+export const api = {
+  config: () => request('GET', '/api/config'),
+  stats: () => request('GET', '/api/stats'),
+  list: () => request('GET', '/api/media'),
+  generate: (id, presets, formats) => request('POST', `/api/media/${id}/generate`, { presets, formats }),
+  reveal: (mediaId, variantId) => request('POST', `/api/media/${mediaId}/reveal`, { variantId }),
+  deleteMedia: id => request('DELETE', `/api/media/${id}`),
+  deleteMany: ids => request('POST', '/api/media/delete', { ids }),
+  retryVariant: id => request('POST', `/api/variants/${id}/retry`),
+  deleteVariant: id => request('DELETE', `/api/variants/${id}`),
+};
+
+// XHR (not fetch) so we get upload progress events.
+export function uploadFile(file, requestBody, onProgress) {
+  const xhr = new XMLHttpRequest();
+  const promise = new Promise((resolve, reject) => {
+    const form = new FormData();
+    // Fields before the file so the server has them when the file arrives.
+    form.append('name', file.name);
+    if (requestBody) form.append('request', JSON.stringify(requestBody));
+    form.append('file', file);
+
+    xhr.upload.onprogress = e => e.lengthComputable && onProgress(e.loaded, e.total);
+    xhr.onload = () => {
+      let data = null;
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {
+        // ignore
+      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+      else reject(new Error(data?.error || `Upload failed (${xhr.status})`));
+    };
+    xhr.onerror = () => reject(new Error('Network error during upload'));
+    xhr.onabort = () => reject(Object.assign(new Error('Upload canceled'), { name: 'AbortError' }));
+    xhr.open('POST', '/api/media');
+    xhr.send(form);
+  });
+  return { promise, abort: () => xhr.abort() };
+}
+
+export const fileUrl = (url, download) => (download ? `${url}${url.includes('?') ? '&' : '?'}download=1` : url);

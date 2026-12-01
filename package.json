@@ -1,0 +1,36 @@
+{
+  "name": "media-optimizer",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "concurrently -k -n server,web -c blue,magenta \"node --watch-path=server --watch-path=engine server/index.js\" \"vite --config web/vite.config.mjs\"",
+    "build": "vite build --config web/vite.config.mjs",
+    "start": "NODE_ENV=production node server/index.js",
+    "local": "npm run build && node server/index.js",
+    "cli:video": "node cli/video.js",
+    "cli:image": "node cli/image.js"
+  },
+  "author": "",
+  "license": "ISC",
+  "description": "Local-first web app to compress videos (AV1/H.264) and images (WebP/AVIF)",
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "chokidar": "^4.0.1",
+    "express": "^5.3.0",
+    "multer": "^2.5.0",
+    "sharp": "^0.33.5"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-react": "^6.3.0",
+    "concurrently": "^10.0.7",
+    "lucide-react": "^1.85.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.0"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  }
+}
