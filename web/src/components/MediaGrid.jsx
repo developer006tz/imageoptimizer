@@ -1,4 +1,4 @@
-import { CircleAlert, Film, ImageIcon } from 'lucide-react';
+import { CircleAlert, FileX, Film, ImageIcon } from 'lucide-react';
 import { Checkbox, ProgressBar, Skeleton, Spinner, StatusChip, cx } from './ui';
 import { FORMAT_LABEL, formatBytes, formatDimensions, formatDuration, formatSavings, plural } from '../lib/format';
 
@@ -83,8 +83,16 @@ function MediaCard({ m, selected, selecting, onToggle, onOpen }) {
               {m.name}
             </button>
           </h3>
-          <p className="mt-0.5 text-xs text-muted tabular">
-            {formatDimensions(m.width, m.height)} · {formatBytes(m.sizeBytes)}
+          <p className="mt-0.5 flex items-center gap-1 text-xs text-muted tabular">
+            {formatDimensions(m.width, m.height)} ·{' '}
+            {m.originalRemovedAt ? (
+              <span className="inline-flex items-center gap-1" title="Original deleted">
+                <FileX className="size-3" />
+                Original deleted
+              </span>
+            ) : (
+              formatBytes(m.sizeBytes)
+            )}
           </p>
         </div>
         <div className="mt-auto">

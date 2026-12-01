@@ -49,6 +49,10 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_media_created ON media (created_at DESC);
 `);
 
+if (!db.prepare('PRAGMA table_info(media)').all().some(c => c.name === 'original_removed_at')) {
+  db.exec('ALTER TABLE media ADD COLUMN original_removed_at INTEGER');
+}
+
 const stmts = {
   insertMedia: db.prepare(`
     INSERT INTO media (id, kind, name, slug, ext, dir, size_bytes, status, created_at)
@@ -60,6 +64,7 @@ const stmts = {
   listMedia: db.prepare('SELECT * FROM media ORDER BY created_at DESC'),
   listMediaByKind: db.prepare('SELECT * FROM media WHERE kind = ? ORDER BY created_at DESC'),
   deleteMedia: db.prepare('DELETE FROM media WHERE id = ?'),
+  markOriginalRemoved: db.prepare('UPDATE media SET original_removed_at = ? WHERE id = ?'),
 
   insertVariant: db.prepare(`
     INSERT INTO variants (id, media_id, preset, format, file_name, status, created_at)

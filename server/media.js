@@ -115,6 +115,7 @@ async function analyze(id) {
 function generate(id, request, { quiet = false } = {}) {
   const m = getOr404(id);
   if (m.status !== 'ready') throw new HttpError(409, 'This file is not ready yet');
+  if (m.original_removed_at) throw new HttpError(409, 'The original was deleted, so new versions cannot be made');
   const opts = serialize.options(m);
   let presets = [...new Set(request?.presets || [])];
   const formats = [...new Set(request?.formats || [])];
@@ -170,6 +171,9 @@ function retryVariant(variantId) {
   const v = stmts.getVariant.get(variantId);
   if (!v) throw new HttpError(404, 'Version not found');
   if (v.status !== 'failed') throw new HttpError(409, 'Only failed versions can be retried');
+  if (stmts.getMedia.get(v.media_id).original_removed_at) {
+    throw new HttpError(409, 'The original was deleted, so this version cannot be retried');
+  }
   stmts.requeue.run(Date.now(), variantId);
   events.emit('variant.upsert', { variant: serialize.variant(stmts.getVariant.get(variantId)) });
   queue.kick();
@@ -197,6 +201,48 @@ async function deleteMedia(id) {
   await fsp.rm(storage.mediaFolder(m), { recursive: true, force: true });
   events.emit('media.delete', { id });
   events.emit('stats.changed');
+}
+
+function originalBlocker(m) {
+  if (m.original_removed_at) return 'Original already deleted';
+  if (m.status === 'analyzing') return 'The file is still being read';
+  return null;
+}
+
+async function deleteOriginal(id) {
+  const m = getOr404(id);
+  const blocker = originalBlocker(m);
+  if (blocker) throw new HttpError(409, blocker);
+  stmts.markOriginalRemoved.run(Date.now(), id);
+  for (const v of stmts.variantsForMedia.all(id)) {
+    if (v.status !== 'queued' && v.status !== 'processing') continue;
+    stmts.deleteVariant.run(v.id);
+    queue.cancel(v.id);
+    const file = storage.variantPath(m, v);
+    await fsp.rm(file, { force: true });
+    await fsp.rm(`${file}.part`, { force: true });
+    events.emit('variant.delete', { id: v.id, mediaId: id });
+  }
+  await fsp.rm(storage.originalPath(m), { force: true });
+  emitMedia(id);
+  events.emit('stats.changed');
+  return m.size_bytes;
+}
+
+async function deleteOriginals(ids) {
+  let deleted = 0;
+  let freedBytes = 0;
+  let skipped = 0;
+  for (const id of ids) {
+    const m = stmts.getMedia.get(id);
+    if (!m || originalBlocker(m)) {
+      skipped += 1;
+      continue;
+    }
+    freedBytes += await deleteOriginal(id);
+    deleted += 1;
+  }
+  return { deleted, skipped, freedBytes };
 }
 
 async function deleteMany(ids) {
@@ -229,18 +275,21 @@ async function reveal({ mediaId, variantId }) {
 
 function stats() {
   const originals = db.prepare(`
-    SELECT kind, COUNT(*) AS count, COALESCE(SUM(size_bytes), 0) AS bytes FROM media GROUP BY kind`).all();
+    SELECT kind, COUNT(*) AS count,
+      COALESCE(SUM(CASE WHEN original_removed_at IS NULL THEN size_bytes END), 0) AS bytes,
+      COALESCE(SUM(CASE WHEN original_removed_at IS NOT NULL THEN size_bytes END), 0) AS freed
+    FROM media GROUP BY kind`).all();
   const versions = db.prepare(`
     SELECT m.kind, v.status, COUNT(*) AS count, COALESCE(SUM(v.size_bytes), 0) AS bytes
     FROM variants v JOIN media m ON m.id = v.media_id GROUP BY m.kind, v.status`).all();
 
   const out = {
-    video: { count: 0, originalBytes: 0, versionBytes: 0, versions: 0 },
-    image: { count: 0, originalBytes: 0, versionBytes: 0, versions: 0 },
+    video: { count: 0, originalBytes: 0, freedBytes: 0, versionBytes: 0, versions: 0 },
+    image: { count: 0, originalBytes: 0, freedBytes: 0, versionBytes: 0, versions: 0 },
     queue: { queued: 0, processing: 0, failed: 0 },
     disk: null,
   };
-  for (const o of originals) Object.assign(out[o.kind], { count: o.count, originalBytes: o.bytes });
+  for (const o of originals) Object.assign(out[o.kind], { count: o.count, originalBytes: o.bytes, freedBytes: o.freed });
   for (const v of versions) {
     if (v.status === 'done') {
       out[v.kind].versionBytes += v.bytes;
@@ -267,6 +316,8 @@ module.exports = {
   deleteVariant,
   deleteMedia,
   deleteMany,
+  deleteOriginal,
+  deleteOriginals,
   reveal,
   stats,
 };

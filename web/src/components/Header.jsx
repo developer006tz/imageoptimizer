@@ -136,6 +136,10 @@ function StorageMenu() {
               { label: 'Video versions', value: formatBytes(s.video.versionBytes) },
               { label: 'Image originals', value: formatBytes(s.image.originalBytes) },
               { label: 'Image versions', value: formatBytes(s.image.versionBytes) },
+              s.video.freedBytes + s.image.freedBytes > 0 && {
+                label: 'Originals freed',
+                value: <span className="text-success">{formatBytes(s.video.freedBytes + s.image.freedBytes)}</span>,
+              },
               s.disk && {
                 label: 'Disk free',
                 value: <span className={cx(lowDisk && 'text-warning')}>{formatBytes(s.disk.freeBytes)}</span>,
@@ -150,11 +154,9 @@ function StorageMenu() {
 }
 
 export default function Header({ onUpload, onOpenMedia }) {
-  const { state } = useStore();
   const [theme, setTheme] = useTheme();
   const nextTheme = { system: 'light', light: 'dark', dark: 'system' }[theme];
   const ThemeIcon = { system: Monitor, light: Sun, dark: Moon }[theme];
-  const connection = { live: 'Connected', connecting: 'Connecting', offline: 'Disconnected' }[state.connection];
 
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-bg/85 backdrop-blur-md">
@@ -167,15 +169,6 @@ export default function Header({ onUpload, onOpenMedia }) {
             </svg>
           </div>
           <span className="truncate text-[15px] font-semibold tracking-tight">Media Optimizer</span>
-          <span
-            role="status"
-            aria-label={connection}
-            title={connection}
-            className={cx(
-              'size-1.5 shrink-0 rounded-full',
-              state.connection === 'live' ? 'bg-success' : state.connection === 'offline' ? 'bg-danger' : 'animate-pulse bg-warning',
-            )}
-          />
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
           <QueueMenu onOpenMedia={onOpenMedia} />

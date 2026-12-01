@@ -26,7 +26,7 @@ function variant(v) {
 }
 
 function options(m) {
-  if (m.status !== 'ready') return { presets: [], formats: [] };
+  if (m.status !== 'ready' || m.original_removed_at) return { presets: [], formats: [] };
   if (m.kind === 'video') {
     return {
       presets: videoEngine.availableQualities({ width: m.width, height: m.height }).map(q => q.name),
@@ -55,7 +55,8 @@ function media(m, variants = stmts.variantsForMedia.all(m.id)) {
     status: m.status,
     error: m.error,
     createdAt: m.created_at,
-    originalUrl: fileUrl(m.id, 'original'),
+    originalRemovedAt: m.original_removed_at,
+    originalUrl: m.original_removed_at ? null : fileUrl(m.id, 'original'),
     previewUrl: m.status === 'ready' ? fileUrl(m.id, storage.previewFile(m)) : null,
     options: options(m),
     variants: variants.map(variant),

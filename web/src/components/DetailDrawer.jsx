@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  CircleAlert, Clock, Columns2, Download, EllipsisVertical, Eye, Film, FolderOpen, ImageIcon, Play, RotateCw, Sparkles, Trash2, X,
+  CircleAlert, Clock, Columns2, Download, EllipsisVertical, Eye, FileX, Film, FolderOpen, ImageIcon, Play, RotateCw, Sparkles, Trash2, X,
 } from 'lucide-react';
 import {
   Button, ButtonLink, DetailTable, IconButton, Menu, Modal, ProgressBar, Spinner, StatusChip, cx, useConfirm, useFocusTrap,
@@ -145,7 +145,7 @@ function ImagePreview({ m, sources, current, onChange }) {
   const [compare, setCompare] = useState(true);
   const [broken, setBroken] = useState(false);
   const src = sources.find(s => s.id === current) || sources[0];
-  const canCompare = src.id !== 'original';
+  const canCompare = src.id !== 'original' && sources[0].id === 'original';
 
   return (
     <div className="space-y-3">
@@ -194,6 +194,7 @@ function VariantStatus({ v }) {
 }
 
 function VersionsTable({ m, variants, current, onPreview, allowReveal }) {
+  const canRetry = Boolean(m.originalUrl);
   const run = useAction();
   const confirm = useConfirm();
   const [why, setWhy] = useState(null);
@@ -280,7 +281,7 @@ function VersionsTable({ m, variants, current, onPreview, allowReveal }) {
                       )}
                       {v.status === 'failed' && (
                         <>
-                          <IconButton icon={RotateCw} label={`Retry ${variantLabel(v)}`} onClick={() => retry(v)} />
+                          {canRetry && <IconButton icon={RotateCw} label={`Retry ${variantLabel(v)}`} onClick={() => retry(v)} />}
                           <IconButton icon={Trash2} tone="danger" label={`Delete ${variantLabel(v)}`} onClick={() => remove(v)} />
                         </>
                       )}
@@ -307,12 +308,14 @@ function VersionsTable({ m, variants, current, onPreview, allowReveal }) {
         footer={
           <>
             <Button size="sm" onClick={() => setWhy(null)}>Close</Button>
-            <Button size="sm" variant="primary" icon={RotateCw} onClick={() => {
-              retry(why);
-              setWhy(null);
-            }}>
-              {why ? `Retry ${variantLabel(why)}` : 'Retry'}
-            </Button>
+            {canRetry && (
+              <Button size="sm" variant="primary" icon={RotateCw} onClick={() => {
+                retry(why);
+                setWhy(null);
+              }}>
+                {why ? `Retry ${variantLabel(why)}` : 'Retry'}
+              </Button>
+            )}
           </>
         }
       >
@@ -354,7 +357,8 @@ function GeneratePanel({ m, config }) {
 function factRows(m, config) {
   const common = [
     { label: 'File name', value: <span className="break-all">{m.name}</span> },
-    { label: 'File size', value: formatBytes(m.sizeBytes) },
+    { label: 'Original size', value: formatBytes(m.sizeBytes) },
+    { label: 'Original file', value: m.originalRemovedAt ? `Deleted ${formatDate(m.originalRemovedAt)}` : 'Kept' },
     { label: 'Dimensions', value: formatDimensions(m.width, m.height) },
   ];
   const tail = [
@@ -401,17 +405,35 @@ export default function DetailDrawer({ mediaId, onClose }) {
 
   const s = summarize(m);
   const sources = [
-    { id: 'original', label: 'Original', url: m.originalUrl, size: m.sizeBytes },
+    ...(m.originalUrl ? [{ id: 'original', label: 'Original', url: m.originalUrl, size: m.sizeBytes }] : []),
     ...variants.filter(v => v.status === 'done').map(v => ({ id: v.id, label: variantLabel(v), url: v.url, size: v.sizeBytes, format: v.format })),
   ];
-  const currentId = sources.some(x => x.id === current) ? current : 'original';
+  const currentId = sources.some(x => x.id === current) ? current : sources[0]?.id;
+  const canDeleteOriginal = Boolean(m.originalUrl) && m.status !== 'analyzing';
+
+  const deleteOriginal = async () => {
+    const ok = await confirm({
+      title: `Delete the original of ${m.name}?`,
+      body: [
+        `This frees ${formatBytes(m.sizeBytes)}.`,
+        s.done.length ? `The ${plural(s.done.length, 'finished version')} stay.` : 'There are no finished versions, so only the preview will remain.',
+        s.busy ? 'Encodes in progress will be stopped.' : '',
+        'To make new versions later, upload the original again.',
+      ].filter(Boolean).join(' '),
+      confirmLabel: `Delete original, free ${formatBytes(m.sizeBytes)}`,
+      danger: true,
+    });
+    if (ok) await run(() => api.deleteOriginal(m.id), { success: `Freed ${formatBytes(m.sizeBytes)}`, error: "Couldn't delete the original. Try again." });
+  };
   const KindIcon = m.kind === 'video' ? Film : ImageIcon;
 
   const deleteAll = async () => {
     const ok = await confirm({
       title: `Delete ${m.name}?`,
-      body: `The original${s.done.length ? ` and ${plural(s.done.length, 'version')}` : ''}, ${formatBytes(m.sizeBytes + s.versionBytes)} in total, will be permanently deleted from disk.${s.busy ? ' Running encodes will be stopped.' : ''}`,
-      confirmLabel: 'Delete original and versions',
+      body: m.originalUrl
+        ? `The original${s.done.length ? ` and ${plural(s.done.length, 'version')}` : ''}, ${formatBytes(m.sizeBytes + s.versionBytes)} in total, will be permanently deleted from disk.${s.busy ? ' Running encodes will be stopped.' : ''}`
+        : `${plural(s.done.length, 'version')}, ${formatBytes(s.versionBytes)} in total, will be permanently deleted from disk.`,
+      confirmLabel: m.originalUrl ? 'Delete original and versions' : 'Delete everything',
       danger: true,
     });
     if (ok) await run(() => api.deleteMedia(m.id), { success: `${m.name} deleted`, error: "Couldn't delete. Try again." });
@@ -439,10 +461,22 @@ export default function DetailDrawer({ mediaId, onClose }) {
                 <span className="hidden sm:inline">Show in folder</span>
               </Button>
             )}
-            <ButtonLink size="sm" icon={Download} href={fileUrl(m.originalUrl, true)} download aria-label="Download original">
-              <span className="hidden sm:inline">Download original</span>
-            </ButtonLink>
-            <IconButton icon={Trash2} tone="danger" label="Delete original and all versions" onClick={deleteAll} />
+            {m.originalUrl && (
+              <ButtonLink size="sm" icon={Download} href={fileUrl(m.originalUrl, true)} download aria-label="Download original">
+                <span className="hidden sm:inline">Download original</span>
+              </ButtonLink>
+            )}
+            {canDeleteOriginal && (
+              <Button
+                size="sm"
+                icon={FileX}
+                onClick={deleteOriginal}
+                aria-label="Delete original"
+              >
+                <span className="hidden sm:inline">Delete original</span>
+              </Button>
+            )}
+            <IconButton icon={Trash2} tone="danger" label="Delete everything" onClick={deleteAll} />
             <span className="mx-1 h-5 w-px bg-line" />
             <IconButton icon={X} label="Close" onClick={onClose} />
           </div>
@@ -468,7 +502,13 @@ export default function DetailDrawer({ mediaId, onClose }) {
 
             {m.status === 'ready' && (
               <>
-                {m.kind === 'video' ? (
+                {!sources.length ? (
+                  <div className="flex flex-col items-center rounded-xl border border-line bg-surface px-4 py-16 text-center">
+                    <FileX className="size-7 text-subtle" />
+                    <p className="mt-3 text-[13px] font-medium">No files left</p>
+                    <p className="mt-1 text-xs text-muted">The original and all versions were deleted.</p>
+                  </div>
+                ) : m.kind === 'video' ? (
                   <VideoPreview m={m} sources={sources} current={currentId} onChange={setCurrent} />
                 ) : (
                   <ImagePreview m={m} sources={sources} current={currentId} onChange={setCurrent} />
@@ -482,12 +522,12 @@ export default function DetailDrawer({ mediaId, onClose }) {
                     <VersionsTable m={m} variants={variants} current={currentId} onPreview={setCurrent} allowReveal={state.config.allowReveal} />
                   ) : (
                     <p className="rounded-xl border border-line bg-surface px-4 py-8 text-center text-[13px] text-muted">
-                      No versions yet, generate them below
+                      {m.originalUrl ? 'No versions yet, generate them below' : 'No versions'}
                     </p>
                   )}
                 </section>
 
-                <GeneratePanel m={m} config={state.config} />
+                {m.originalUrl && <GeneratePanel m={m} config={state.config} />}
 
                 <section aria-labelledby="details-title">
                   <h3 id="details-title" className="mb-3 text-[13px] font-semibold">Details</h3>

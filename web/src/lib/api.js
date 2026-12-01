@@ -24,6 +24,8 @@ export const api = {
   reveal: (mediaId, variantId) => request('POST', `/api/media/${mediaId}/reveal`, { variantId }),
   deleteMedia: id => request('DELETE', `/api/media/${id}`),
   deleteMany: ids => request('POST', '/api/media/delete', { ids }),
+  deleteOriginal: id => request('DELETE', `/api/media/${id}/original`),
+  deleteOriginals: ids => request('POST', '/api/media/delete-originals', { ids }),
   retryVariant: id => request('POST', `/api/variants/${id}/retry`),
   deleteVariant: id => request('DELETE', `/api/variants/${id}`),
 };

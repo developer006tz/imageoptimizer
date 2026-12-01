@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CloudUpload, RefreshCw, SearchX, Trash2, WifiOff } from 'lucide-react';
+import { CloudUpload, FileX, RefreshCw, SearchX, Trash2, WifiOff } from 'lucide-react';
 import Header from './components/Header';
 import MediaGrid, { MediaGridSkeleton } from './components/MediaGrid';
 import { DropOverlay, Toaster, UploadTray } from './components/Overlays';
@@ -56,15 +56,39 @@ function SelectionBar({ items, selected, setSelected }) {
   const confirm = useConfirm();
   const chosen = items.filter(m => selected.has(m.id));
   const bytes = chosen.reduce(
-    (s, m) => s + m.sizeBytes + m.variants.reduce((t, v) => t + (v.status === 'done' ? v.sizeBytes || 0 : 0), 0),
+    (s, m) => s + (m.originalUrl ? m.sizeBytes : 0) + m.variants.reduce((t, v) => t + (v.status === 'done' ? v.sizeBytes || 0 : 0), 0),
     0,
   );
   const allSelected = items.length > 0 && chosen.length === items.length;
+  const originals = chosen.filter(m => m.originalUrl && m.status !== 'analyzing');
+  const encoding = originals.some(m => m.variants.some(v => v.status === 'queued' || v.status === 'processing'));
+  const originalBytes = originals.reduce((s, m) => s + m.sizeBytes, 0);
+
+  const removeOriginals = async () => {
+    const skipped = chosen.length - originals.length;
+    const ok = await confirm({
+      title: `Delete ${plural(originals.length, 'original')}?`,
+      body: [
+        `This frees ${formatBytes(originalBytes)}. Finished versions stay.`,
+        encoding ? 'Encodes in progress will be stopped.' : '',
+        'To make new versions later, upload the originals again.',
+        skipped ? `${plural(skipped, 'item')} already without an original will be skipped.` : '',
+      ].filter(Boolean).join(' '),
+      confirmLabel: `Delete originals, free ${formatBytes(originalBytes)}`,
+      danger: true,
+    });
+    if (!ok) return;
+    const res = await run(() => api.deleteOriginals(originals.map(m => m.id)), { error: "Couldn't delete the originals. Try again." });
+    if (res) {
+      setSelected(new Set());
+      toast('success', `Deleted ${plural(res.deleted, 'original')}`, `${formatBytes(res.freedBytes)} freed`);
+    }
+  };
 
   const remove = async () => {
     const ok = await confirm({
       title: `Delete ${plural(chosen.length, 'item')}?`,
-      body: `${plural(chosen.length, 'original')} and all their versions, ${formatBytes(bytes)} in total, will be permanently deleted from disk. Running encodes will be stopped.`,
+      body: `${plural(chosen.length, 'item')} with their originals and versions, ${formatBytes(bytes)} in total, will be permanently deleted from disk. Running encodes will be stopped.`,
       confirmLabel: `Delete ${plural(chosen.length, 'item')}`,
       danger: true,
     });
@@ -88,7 +112,17 @@ function SelectionBar({ items, selected, setSelected }) {
         {chosen.length} selected · <span className="font-normal text-muted">{formatBytes(bytes)}</span>
       </span>
       <div className="ml-auto flex items-center gap-2">
-        <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>Clear selection</Button>
+        <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())} className="max-sm:hidden">Clear selection</Button>
+        <Button
+          size="sm"
+          icon={FileX}
+          disabled={!originals.length}
+          title={originals.length ? undefined : 'Originals already deleted'}
+          onClick={removeOriginals}
+          aria-label={`Delete ${plural(originals.length, 'original')}`}
+        >
+          <span className="hidden sm:inline">{`Delete ${plural(originals.length, 'original')}`}</span>
+        </Button>
         <Button size="sm" variant="danger" icon={Trash2} onClick={remove}>
           {`Delete ${plural(chosen.length, 'item')}`}
         </Button>

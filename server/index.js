@@ -92,6 +92,15 @@ api.post('/media/delete', async (req, res) => {
   res.json({ deleted: await media.deleteMany(ids) });
 });
 
+api.post('/media/delete-originals', async (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
+  res.json(await media.deleteOriginals(ids));
+});
+
+api.delete('/media/:id/original', async (req, res) => {
+  res.json({ freedBytes: await media.deleteOriginal(req.params.id) });
+});
+
 api.post('/media/:id/generate', (req, res) => {
   res.status(202).json(media.generate(req.params.id, req.body));
 });
@@ -123,6 +132,7 @@ app.get('/files/:mediaId/:name', (req, res) => {
   let downloadName;
 
   if (name === 'original') {
+    if (m.original_removed_at) return res.status(404).end();
     filePath = storage.originalPath(m);
     downloadName = m.name;
   } else if (name === storage.previewFile(m)) {
